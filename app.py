@@ -13,6 +13,7 @@ If the PDF is absent, a clearly labeled sample schedule is used instead.
 """
 
 import logging
+import os
 import re
 from datetime import datetime, time, timedelta
 from pathlib import Path
