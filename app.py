@@ -15,9 +15,9 @@ If the PDF is absent, a clearly labeled sample schedule is used instead.
 import logging
 import os
 import re
-from datetime import datetime, time, timedelta
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import pdfplumber
 from flask import Flask, jsonify, render_template_string, request
@@ -29,6 +29,7 @@ DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
 DAY_INDEX = {day: index for index, day in enumerate(DAY_NAMES)}
 REMINDER_WINDOW_SECONDS = 20
 REMINDER_LEAD_SECONDS = 5 * 60
+APP_TIMEZONE = timezone(timedelta(hours=5, minutes=30), name="IST")
 TIME_RANGE_PATTERN = re.compile(
     r"(\d{1,2})\s*[:.]\s*(\d{2})\s*(am|pm)?\s*to\s*"
     r"(\d{1,2})\s*[:.]\s*(\d{2})\s*(am|pm)?",
@@ -255,12 +256,8 @@ DEFAULT_BATCH = (
     if f"{DEFAULT_DIVISION[-1]}1" in BATCHES_BY_DIVISION[DEFAULT_DIVISION]
     else BATCHES_BY_DIVISION[DEFAULT_DIVISION][0]
 )
-_APP_CLOCK_REAL_START = datetime.now()
-_APP_CLOCK_START = _APP_CLOCK_REAL_START.replace(hour=15, minute=3, second=0, microsecond=0)
-
-
 def app_now() -> datetime:
-    return _APP_CLOCK_START + (datetime.now() - _APP_CLOCK_REAL_START)
+    return datetime.now(APP_TIMEZONE)
 
 
 def schedule_for_batch(division: str, batch: str):
@@ -413,7 +410,7 @@ PAGE = r"""
 
     <div class="section-heading">
       <h2>Weekly timetable</h2>
-      <p>App time: <span id="local-clock">Checking…</span></p>
+      <p>App time (IST): <span id="local-clock">Checking…</span></p>
     </div>
     <section class="week" aria-label="Weekly SY-C timetable">
       {% for day in days %}
@@ -454,8 +451,8 @@ PAGE = r"""
 
     function formatLecture(lecture) {
       const start = new Date(lecture.scheduled_at);
-      const dayAndDate = start.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
-      const time = start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+      const dayAndDate = start.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric", timeZone: "Asia/Kolkata" });
+      const time = start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
       return { dayAndDate, time };
     }
 
@@ -475,12 +472,13 @@ PAGE = r"""
           hour: "numeric",
           minute: "2-digit",
           second: "2-digit",
+          timeZone: "Asia/Kolkata",
         });
 
         if (data.current_lecture) {
           const currentTime = formatLecture(data.current_lecture);
           currentSubject.textContent = data.current_lecture.subject;
-          currentDetails.textContent = `${currentTime.dayAndDate} · ${currentTime.time}–${new Date(data.current_lecture.ends_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+          currentDetails.textContent = `${currentTime.dayAndDate} · ${currentTime.time}–${new Date(data.current_lecture.ends_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}`;
         } else {
           currentSubject.textContent = "No lecture in progress.";
           currentDetails.textContent = "You're between classes right now.";
@@ -585,8 +583,12 @@ def next_lecture():
         lecture_date = today + timedelta(days=day_offset)
         day = DAY_NAMES[lecture_date.weekday()]
         for lecture in schedule_by_day[day]:
-            starts_at = datetime.combine(lecture_date, lecture["start"])
-            ends_at = datetime.combine(lecture_date, lecture["end"])
+            starts_at = datetime.combine(lecture_date, lecture["start"]).replace(
+                tzinfo=APP_TIMEZONE
+            )
+            ends_at = datetime.combine(lecture_date, lecture["end"]).replace(
+                tzinfo=APP_TIMEZONE
+            )
             item = {
                 "day": day,
                 "date": lecture_date.isoformat(),
